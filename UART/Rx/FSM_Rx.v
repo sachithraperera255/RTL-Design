@@ -48,6 +48,7 @@ module FSM_RX
         if(!rst)
         begin
             current_state <= IDLE;
+            check_pending_4x <= 1'b0;
         end
         else
         begin

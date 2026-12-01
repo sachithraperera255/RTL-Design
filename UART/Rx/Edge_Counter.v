@@ -9,8 +9,8 @@ module edge_bit_counter
     	output reg [4:0]  edge_cnt,
     	output reg [2:0]  bit_cnt,
 
-    	output reg       bit_done,
-    	output reg       last_data_bit
+    	output wire       bit_done,
+    	output wire       last_data_bit
 	);
 
     	// Check whether Prescale is supported
