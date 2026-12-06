@@ -1,6 +1,6 @@
 # UART (Work in Progress)
 
-The serializer, parity calculator, transmit FSM, and output multiplexer are connected in the `TOP_Tx` transmitter top level. The integrated transmitter passes 36 checks covering three complete frames, both parity types, parity-disabled transmission, and idle behavior. Baud timing integration and additional corner-case coverage remain in progress. The receiver edge and bit counter, data sampler, 8-bit deserializer, stop-bit checker, start-bit checker, and parity checker are implemented. The receiver parity checker supports even and odd parity over an 8-bit received byte; its self-checking testbench passes eight checks for matching and mismatched parity, disabled error retention, and error clearing, with saved waveform and transcript images. The start-bit checker passes two enabled checks for valid and invalid start bits, with saved waveform and transcript images; its disabled scenario has no retention assertion. The stop-bit checker passes two checks for valid and invalid stop bits. The deserializer passes 45 checks across five bytes, including intermediate shifts and disabled output retention, with saved waveform and transcript images. The counter has 28 passing checks for edge counting and bit-period completion; the sampler has 177 passing checks across all supported prescales, asynchronous reset, and disabled output retention. The receiver control FSM now includes DATA, PARITY, and STOP behavior, checker enables based on edge position, and delayed start/stop validation at prescale 4. The dedicated receiver FSM testbench passes 247 checks across prescales 4, 8, 16, and 32. The [receiver top level](#receiver-top-level) connects these blocks in `TOP_Rx`. Full-frame simulation remains pending.
+The serializer, parity calculator, transmit FSM, and output multiplexer are connected in the `TOP_Tx` transmitter top level. The integrated transmitter passes 36 checks covering three complete frames, both parity types, parity-disabled transmission, and idle behavior. Baud timing integration and additional corner-case coverage remain in progress. The receiver edge and bit counter, data sampler, 8-bit deserializer, stop-bit checker, start-bit checker, and parity checker are implemented. The receiver parity checker supports even and odd parity over an 8-bit received byte; its self-checking testbench passes eight checks for matching and mismatched parity, disabled error retention, and error clearing, with saved waveform and transcript images. The start-bit checker passes two enabled checks for valid and invalid start bits, with saved waveform and transcript images; its disabled scenario has no retention assertion. The stop-bit checker passes two checks for valid and invalid stop bits. The deserializer passes 45 checks across five bytes, including intermediate shifts and disabled output retention, with saved waveform and transcript images. The counter has 28 passing checks for edge counting and bit-period completion; the sampler has 177 passing checks across all supported prescales, asynchronous reset, and disabled output retention. The receiver control FSM now includes DATA, PARITY, and STOP behavior, checker enables based on edge position, and delayed start/stop validation at prescale 4. The dedicated receiver FSM testbench passes 247 checks across prescales 4, 8, 16, and 32. The [receiver top level](#receiver-top-level) connects these blocks in `TOP_Rx`. Its integration testbench passes 14 frame tests across prescales 4, 8, 16, and 32.
 
 See the [UART_Tx README](Tx/README.md) for transmitter setup, interface, and verification commands, and the [receiver counter](#receiver-edge-and-bit-counter), [data sampler](#receiver-data-sampler), [deserializer](#receiver-deserializer), [stop-bit checker](#receiver-stop-bit-checker), [start-bit checker](#receiver-start-bit-checker), [parity checker](#receiver-parity-checker), and [control FSM](#receiver-control-fsm) sections for current receiver progress.
 
@@ -20,7 +20,7 @@ See the [UART_Tx README](Tx/README.md) for transmitter setup, interface, and ver
 | [Receiver start-bit checker](#receiver-start-bit-checker) | Implemented | Two enabled checks pass for valid and invalid start bits; disabled scenario exercised without an assertion; saved waveform and transcript included. |
 | [Receiver parity checker](#receiver-parity-checker) | Implemented | Eight checks pass for even and odd parity, disabled error retention, and error clearing; saved waveform and transcript included. |
 | [Receiver control FSM](#receiver-control-fsm) | All five states implemented | 247 checks pass across four prescales, including valid frames and start, parity, and stop error cases. |
-| [Receiver top level](#receiver-top-level) | Receiver blocks connected in `TOP_Rx` | Compiles and elaborates in ModelSim. Full-frame simulation remains pending. |
+| [Receiver top level](#receiver-top-level) | Receiver blocks connected in `TOP_Rx` | 14 frame tests pass in ModelSim across all four supported prescales. |
 
 ## Transmitter Top Level
 
@@ -674,7 +674,7 @@ vsim -c work.FSM_RX_tb -do "run -all; quit -f"
 
 In the ModelSim GUI, add `FSM_Rx_tb.v` to the project as an existing file, compile it with `FSM_Rx.v`, and load `work.FSM_RX_tb`. The run generates `FSM_RX.vcd` and prints `PASS: 247 FSM state and output checks`.
 
-Full-frame receiver simulation still needs to verify checker latency, deserializer timing, and the counter's DATA transition at prescale 4.
+The [receiver top-level testbench](#receiver-top-level) exercises the FSM with the real counter, sampler, deserializer, and frame checkers.
 
 
 ## Receiver Top Level
@@ -694,15 +694,21 @@ Full-frame receiver simulation still needs to verify checker latency, deserializ
 
 Keep the prescale and parity settings stable through frame validation.
 
-ModelSim Intel FPGA Edition 10.5b compiled and elaborated the top level with zero errors and warnings. The separate FSM testbench passed all 247 checks. Full-frame simulation of the connected receiver remains pending.
+### Testbench and Results
 
-From `UART/Rx`, run these commands to compile and load the receiver.
+[TOP_Rx_tb.v](Rx/TOP_Rx_tb.v) drives complete UART frames into the integrated receiver. It checks that each accepted frame produces exactly one `DATA_VALID` pulse and the expected byte. For parity and stop errors, it checks that `DATA_VALID` stays low and `RX_OUT` retains the last accepted byte. It also checks that a parity-disabled frame is accepted after a parity error.
+
+ModelSim Intel FPGA Edition 10.5b compiled and ran all 14 frame tests with zero errors and warnings. The tests cover prescales 4, 8, 16, and 32, valid frames with parity disabled or with even or odd parity, and parity and stop errors at prescale 8.
+
+From `UART/Rx`, create the `work` library if needed and run the testbench.
 
 ```text
 vlib work
-vlog -work work TOP_Rx.v FSM_Rx.v Edge_Counter.v Data_Sample.v Deserializer.v Start_Check.v Stop_check.v Parity_Check.v
-vsim -c work.TOP_Rx -do "quit -f"
+vlog -work work TOP_Rx.v FSM_Rx.v Edge_Counter.v Data_Sample.v Deserializer.v Start_Check.v Stop_check.v Parity_Check.v TOP_Rx_tb.v
+vsim -c work.TOP_Rx_tb -do "run -all; quit -f"
 ```
+
+A successful run prints `PASS: 14 TOP_Rx frame tests completed` and generates `TOP_Rx_tb.vcd`.
 
 ## Remaining Work
 
@@ -720,4 +726,4 @@ vsim -c work.TOP_Rx -do "quit -f"
 - Expand the start-bit checker testbench with disabled result retention, error clearing, and dedicated asynchronous reset checks; add result counters, failure termination, and an explicit timescale.
 - Expand the receiver parity checker testbench with dedicated asynchronous reset assertions, retention of a zero result, multiple disabled cycles with changing inputs, broader byte coverage, and an explicit timescale.
 - Extend the receiver FSM testbench to cover back-to-back frames and reset during reception.
-- Add input synchronization and a top-level receiver testbench for complete frames at prescales 4, 8, 16, and 32, including valid data and start, parity, and stop errors.
+- Add input synchronization and expand top-level receiver coverage with invalid start bits and parity and stop errors at prescales 4, 16, and 32.
