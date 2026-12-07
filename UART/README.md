@@ -4,6 +4,8 @@ The serializer, parity calculator, transmit FSM, and output multiplexer are conn
 
 See the [UART_Tx README](Tx/README.md) for transmitter setup, interface, and verification commands, and the [receiver counter](#receiver-edge-and-bit-counter), [data sampler](#receiver-data-sampler), [deserializer](#receiver-deserializer), [stop-bit checker](#receiver-stop-bit-checker), [start-bit checker](#receiver-start-bit-checker), [parity checker](#receiver-parity-checker), and [control FSM](#receiver-control-fsm) sections for current receiver progress.
 
+[`UART_TOP`](#full-duplex-uart-top-level) combines the transmitter and receiver for simultaneous communication over separate serial lines. The integrated testbench passes seven full-duplex scenarios.
+
 ## Current Progress
 
 | Module | RTL design | Testbench and results |
@@ -21,6 +23,7 @@ See the [UART_Tx README](Tx/README.md) for transmitter setup, interface, and ver
 | [Receiver parity checker](#receiver-parity-checker) | Implemented | Eight checks pass for even and odd parity, disabled error retention, and error clearing; saved waveform and transcript included. |
 | [Receiver control FSM](#receiver-control-fsm) | All five states implemented | 247 checks pass across four prescales, including valid frames and start, parity, and stop error cases. |
 | [Receiver top level](#receiver-top-level) | Receiver blocks connected in `TOP_Rx` | 14 frame tests pass in ModelSim across all four supported prescales. |
+| [Full-duplex UART top level](#full-duplex-uart-top-level) | Transmitter and receiver integrated in `UART_TOP` | Seven full-duplex tests pass in ModelSim at receiver prescale 8. |
 
 ## Transmitter Top Level
 
@@ -709,6 +712,33 @@ vsim -c work.TOP_Rx_tb -do "run -all; quit -f"
 ```
 
 A successful run prints `PASS: 14 TOP_Rx frame tests completed` and generates `TOP_Rx_tb.vcd`.
+
+## Full-Duplex UART Top Level
+
+[TOP.v](TOP/TOP.v) defines `UART_TOP`, which connects `TOP_Tx` and `TOP_Rx` with separate clocks and serial lines. The transmitter uses one `TX_CLK` cycle per bit. Set `RX_CLK` to run at `PRESCALE` times the baud rate. Both paths share the active-low reset and parity settings. Keep the parity settings stable while either path is processing a frame.
+
+| Port | Direction | Behavior |
+| --- | --- | --- |
+| `TX_CLK`, `RX_CLK` | Input | Transmit bit clock and receive oversampling clock. |
+| `RST` | Input | Shared asynchronous active-low reset. |
+| `PARITY_EN`, `PARITY_TYPE` | Input | Enable parity and select even (`0`) or odd (`1`) parity. |
+| `PRESCALE[5:0]` | Input | Receive clocks per bit. The receiver supports 4, 8, 16, and 32. |
+| `TX_DATA[7:0]`, `TX_DATA_VALID` | Input | Byte and transmit request. Assert the request when `TX_BUSY` is low. |
+| `TX_OUT`, `TX_BUSY` | Output | Serial transmit line and transmitter busy flag. |
+| `RX_IN` | Input | Serial receive line, high when idle. |
+| `RX_DATA[7:0]`, `RX_DATA_VALID` | Output | Last accepted byte and a one-cycle receive-valid pulse. |
+
+[TOP_tb.v](TOP/TOP_tb.v) verifies simultaneous transmission and reception at prescale 8. It drives an independent frame into `RX_IN` and checks the outgoing frame bit by bit on `TX_OUT`. All seven tests passed in ModelSim Intel FPGA Edition 10.5b with zero compile or simulation errors or warnings. The tests cover parity disabled, even parity, odd parity, rejection of receive frames with parity or stop errors while transmitting, and recovery on a subsequent valid frame.
+
+From `UART/Rx`, create the `work` library if needed and run the testbench.
+
+```text
+vlib work
+vlog -work work ../TOP/TOP.v ../TOP/TOP_tb.v ../Tx/TOP_UART_Tx.v ../Tx/FSM_Tx.v ../Tx/Serializer.v ../Tx/ParityCalc.v ../Tx/Mux_Tx.v TOP_Rx.v FSM_Rx.v Edge_Counter.v Data_Sample.v Deserializer.v Start_Check.v Stop_check.v Parity_Check.v
+vsim -c work.UART_TOP_tb -do "run -all; quit -f"
+```
+
+A successful run prints `PASS: 7 UART full-duplex tests completed` and generates `UART_TOP_tb.vcd`.
 
 ## Remaining Work
 
