@@ -39,7 +39,7 @@ module FSM_RX_tb ();
                         DATA_SAMPLE     = 8'h07,
                         SHIFT_DATA      = 8'h0f,
                         VALID           = 8'h10,
-                        CHECK_STOP      = 8'h23,
+                        CHECK_STOP      = 8'h20,
                         CHECK_START     = 8'h43,
                         CHECK_PARITY    = 8'h83;
 
@@ -117,8 +117,7 @@ module FSM_RX_tb ();
         input       bad_start;
         input       bad_parity;
         input       bad_stop;
-        reg         is_4x;
-        reg [4:0]   midpoint;
+        reg [4:0]   check_position;
         reg [4:0]   final_edge;
         reg [2:0]   after_start;
         reg [2:0]   after_data;
@@ -131,8 +130,7 @@ module FSM_RX_tb ();
         start_error_tb  = bad_start;
         parity_error_tb = bad_parity;
         stop_error_tb   = bad_stop;
-        is_4x           = prescale == 6'd4;
-        midpoint        = is_4x ? 5'd3 : (prescale / 2 + 2);
+        check_position  = (prescale == 6'd4) ? 5'd2 : (prescale / 2 + 1);
         final_edge      = prescale - 1;
         after_start     = bad_start ? IDLE : DATA;
         after_data      = enable_parity ? PARITY : STOP;
@@ -141,9 +139,8 @@ module FSM_RX_tb ();
         state_check(1'b1, 5'd0, 3'd0, 1'b0, 1'b0, QUIET, IDLE);
         state_check(1'b0, 5'd0, 3'd0, 1'b0, 1'b0, QUIET, START);
         state_check(1'b0, 5'd0, 3'd0, 1'b0, 1'b0, SAMPLE, START);
-        state_check(1'b0, midpoint, 3'd0, is_4x, 1'b0, CHECK_START, START);
-        state_check(1'b1, is_4x ? 5'd0 : final_edge, 3'd0, !is_4x, 1'b0,
-                    SAMPLE, after_start);
+        state_check(1'b0, check_position, 3'd0, 1'b0, 1'b0, CHECK_START, START);
+        state_check(1'b1, final_edge, 3'd0, 1'b1, 1'b0, SAMPLE, after_start);
 
         if (!bad_start)
         begin
@@ -158,18 +155,13 @@ module FSM_RX_tb ();
             if (enable_parity)
             begin
                 state_check(1'b1, 5'd0, 3'd0, 1'b0, 1'b0, SAMPLE, PARITY);
-                state_check(1'b1, midpoint, 3'd0, is_4x, 1'b0, CHECK_PARITY,
-                            is_4x ? STOP : PARITY);
-                if (!is_4x)
-                    state_check(1'b1, final_edge, 3'd0, 1'b1, 1'b0, SAMPLE, STOP);
+                state_check(1'b1, check_position, 3'd0, 1'b0, 1'b0, CHECK_PARITY, PARITY);
+                state_check(1'b1, final_edge, 3'd0, 1'b1, 1'b0, SAMPLE, STOP);
             end
 
             state_check(1'b1, 5'd0, 3'd0, 1'b0, 1'b0, SAMPLE, STOP);
-            state_check(1'b1, midpoint, 3'd0, is_4x, 1'b0, CHECK_STOP, is_4x ? IDLE : STOP);
-            if (is_4x)
-                state_check(1'b1, 5'd0, 3'd0, 1'b0, 1'b0, frame_valid, IDLE);
-            else
-                state_check(1'b1, final_edge, 3'd0, 1'b1, 1'b0, SAMPLE | frame_valid, IDLE);
+            state_check(1'b1, check_position, 3'd0, 1'b0, 1'b0, CHECK_STOP, IDLE);
+            state_check(1'b1, 5'd0, 3'd0, 1'b0, 1'b0, frame_valid, IDLE);
         end
         state_check(1'b1, 5'd0, 3'd0, 1'b0, 1'b0, QUIET, IDLE);
     end

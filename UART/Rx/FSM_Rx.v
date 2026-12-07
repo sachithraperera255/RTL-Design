@@ -30,167 +30,106 @@ module FSM_RX
                      STOP   = 3'b111;
 
     reg [2:0] next_state, current_state;
-    wire [4:0] mid_position;
-    reg check_pending_4x;
+    reg rx_previous;
+    reg stop_check_pending;
 
-    assign mid_position = (prescale == 6'd4) ? 5'd3 : ((prescale >> 1) + 6'd2);
-
-    /*
-    6'd2 is added to the mid_position calculation becuase the is sampled in data_sample module
-    using majority vote. The module sample mid data point, left and right to the mid poit
-    adding two allow sample_bit to settle in the module before START state compare the values
-
-    if prescale is 4, the mid point is 3
-    */
+    wire start_edge = rx_previous && !rx_in;
+    wire valid_prescale = (prescale == 6'd4) || (prescale == 6'd8) ||
+                          (prescale == 6'd16) || (prescale == 6'd32);
+    // Check one clock after the sampler registers the bit.
+    wire [4:0] check_position = (prescale == 6'd4) ? 5'd2 :
+                                (prescale[5:1] + 5'd1);
 
     always @(posedge clk or negedge rst)
     begin
-        if(!rst)
+        if (!rst)
         begin
             current_state <= IDLE;
-            check_pending_4x <= 1'b0;
+            rx_previous <= 1'b1;
+            stop_check_pending <= 1'b0;
         end
         else
         begin
             current_state <= next_state;
-
-            check_pending_4x <= (prescale == 6'd4) && bit_done && ((current_state == START) || (current_state == STOP));
+            rx_previous <= rx_in;
+            stop_check_pending <= stop_check_en;
         end
     end
 
     always @(*)
     begin
+        next_state          = IDLE;
+        parity_check_en     = 1'b0;
+        start_check_en      = 1'b0;
+        stop_check_en       = 1'b0;
+        data_valid          = 1'b0;
+        deserializer_en     = 1'b0;
+        data_phase          = 1'b0;
+        bit_count_en        = 1'b0;
+        data_sample_en      = 1'b0;
 
-        next_state = current_state;
+        if (valid_prescale)
+        begin
+            data_valid = stop_check_pending && !stop_error &&
+                         (!parity_en || !parity_error);
 
-        parity_check_en    = 1'b0;
-        start_check_en     = 1'b0;
-        stop_check_en      = 1'b0;
-        data_valid         = 1'b0;
-        deserializer_en    = 1'b0;
-        data_phase         = 1'b0;
-        bit_count_en       = 1'b0;
-        data_sample_en     = 1'b0;
+            case (current_state)
+                IDLE:
+                begin
+                    if (start_edge)
+                        next_state = START;
+                end
+                START:
+                begin
+                    next_state = START;
+                    bit_count_en = 1'b1;
+                    data_sample_en = 1'b1;
+                    start_check_en = (edge_count == check_position);
 
-        case (current_state)
-            IDLE:
-            begin
+                    if (bit_done)
+                        next_state = start_error ? IDLE : DATA;
+                end
+                DATA:
+                begin
+                    next_state = DATA;
+                    bit_count_en = 1'b1;
+                    data_sample_en = 1'b1;
+                    data_phase = 1'b1;
+                    deserializer_en = bit_done;
 
-                if(check_pending_4x)
-                begin
-                    if(!stop_error && (!parity_en || !parity_error))
-                    begin
-                        data_valid = 1'b1;
-                    end
+                    if (last_data_bit)
+                        next_state = parity_en ? PARITY : STOP;
                 end
-                if(!rx_in) // rx_in is LOW here because start bit of the sequence is LOW
+                PARITY:
                 begin
-                    next_state  = START;
-                end
-                else
-                begin
-                    next_state = IDLE;
-                end
-            end
-            START:
-            begin
-                bit_count_en    = 1'b1;
-                data_sample_en  = 1'b1;
+                    next_state = PARITY;
+                    bit_count_en = 1'b1;
+                    data_sample_en = 1'b1;
+                    parity_check_en = (edge_count == check_position);
 
-                if(edge_count == mid_position)
-                begin
-                    start_check_en = 1'b1;
-                end
-                if(prescale == 6'd4)
-                begin
-                    // Wait for registered START result.
-                    // Counter continues running.
-                    if(check_pending_4x)
-                    begin
-                        if(!start_error)
-                            next_state = DATA;
-                        else
-                            next_state = IDLE;
-                    end
-                end
-                else if (bit_done)
-                begin
-                    if(!start_error)
-                    begin
-                        next_state = DATA;
-                    end
-                    else
-                    begin
-                        next_state = IDLE;
-                    end
-                end
-            end
-            DATA:
-            begin
-                bit_count_en    = 1'b1;
-                data_sample_en  = 1'b1;
-                data_phase      = 1'b1;
-
-                if (bit_done)
-                begin
-                    deserializer_en = 1'b1;
-                end
-
-                if(last_data_bit)
-                begin
-                    if (parity_en)
-                    begin
-                        next_state = PARITY;
-                    end
-                    else
-                    begin
+                    if (bit_done)
                         next_state = STOP;
-                    end
                 end
-            end
-            PARITY:
-            begin
-                bit_count_en    = 1'b1;
-                data_sample_en  = 1'b1;
-
-                if (edge_count == mid_position)
-                begin
-                    parity_check_en = 1'b1;
-                end
-
-                if (bit_done)
+                STOP:
                 begin
                     next_state = STOP;
-                end
-            end
-            STOP:
-            begin
-                bit_count_en    = 1'b1;
-                data_sample_en  = 1'b1;
+                    bit_count_en = 1'b1;
+                    data_sample_en = 1'b1;
 
-                if (edge_count == mid_position)
-                begin
-                    stop_check_en  = 1'b1;
-                end
-
-                if(bit_done)
-                begin
-                    // 8x, 16x and 32x
-                    if(prescale != 6'd4)
+                    if (edge_count == check_position)
                     begin
-                        if(!stop_error && (!parity_en || !parity_error))
-                        begin
-                            data_valid = 1'b1;
-                        end
+                        stop_check_en = 1'b1;
+                        // Reset the bit counter as soon as the stop sample
+                        // is ready, so the next start can set its own phase.
+                        bit_count_en = 1'b0;
+                        data_sample_en = 1'b0;
+                        next_state = start_edge ? START : IDLE;
                     end
-
-                    // For 4x, validation happens in IDLE
-                    next_state = IDLE;
                 end
-            end
-            default:
-                next_state = IDLE;
-        endcase
+                default:
+                    next_state = IDLE;
+            endcase
+        end
     end
 
 endmodule

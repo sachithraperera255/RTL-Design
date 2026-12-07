@@ -18,17 +18,28 @@ module TOP_Rx
     wire        DATA_PHASE, BIT_COUNT_EN, DATA_SAMPLE_EN, BIT_DONE, LAST_BIT;
     wire [2:0]  BIT_CNT;
     wire [4:0]  EDGE_CNT;
+    // Edge zero is counted one clock after start detection.
+    wire [4:0]  SAMPLE_EDGE = EDGE_CNT + 5'd1;
 
     // Internal received data and validity
     wire [7:0] RX_DATA;
     wire DATA_VALID_INT;
+    (* ASYNC_REG = "TRUE" *) reg rx_meta, rx_sync;
+
+    always @(posedge CLK or negedge RST)
+    begin
+        if (!RST)
+            {rx_sync, rx_meta} <= 2'b11;
+        else
+            {rx_sync, rx_meta} <= {rx_meta, RX_IN};
+    end
 
     // module_name inst_name
 
     FSM_RX FSM_RX_inst
     (
         // Inputs
-        .rx_in                  (RX_IN),
+        .rx_in                  (rx_sync),
         .parity_en              (PARITY_EN),
         .parity_error           (PARITY_ERR),
         .start_error            (START_ERR),
@@ -70,9 +81,9 @@ module TOP_Rx
 
     data_sample data_sample_inst
     (
-        .rx_in              (RX_IN),
+        .rx_in              (rx_sync),
         .prescale           (PRESCALE),
-        .edge_cnt           (EDGE_CNT),
+        .edge_cnt           (SAMPLE_EDGE),
         .clk                (CLK),
         .rst                (RST),
         .data_sample_en     (DATA_SAMPLE_EN),
